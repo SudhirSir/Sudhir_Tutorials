@@ -142,7 +142,7 @@ git push origin feature/new-feature
 
 ### SUDHIR TUTORIALS
 
-🌐 Website: https://sudhir.tutorials.app
+🌐 Website: https://sudhir.tutorials.me
 
 📧 Email: [sudhir.tutorials.ludhiana@gmail.com](mailto:sudhir.tutorials.ludhiana@gmail.com)
 📧 Email: [contact@sudhirtutorials.me](mailto:contact@sudhirtutorials.me)
