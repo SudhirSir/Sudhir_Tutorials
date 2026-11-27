@@ -14,7 +14,7 @@
 
 Empowering students with quality education through technology.
 
-🌐 Website: https://sudhir.tutorials.app
+🌐 Website: https://sudhir.tutorials.me
 📧 Email: [sudhir.tutorials.ludhiana@gmail.com](mailto:sudhir.tutorials.ludhiana@gmail.com)
 
 </div>
