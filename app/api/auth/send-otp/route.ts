@@ -215,10 +215,8 @@ export async function POST(req: Request) {
     }
 
     if (!sentSuccessfully) {
-      let userFriendlyError = sendErrorMsg || 'Mail delivery failed. Check SMTP credentials.';
-      if (sendErrorMsg.includes('535') || sendErrorMsg.includes('Invalid login')) {
-        userFriendlyError = 'SMTP Authentication Failed (535). The email service password in .env (SMTP_PASS) is invalid or revoked. Please update SMTP_PASS in .env with a valid Brevo SMTP key or Gmail App Password.';
-      }
+      console.error('Mail delivery failure detail:', sendErrorMsg);
+      const userFriendlyError = 'Email delivery failed. Please check that the email address is correct or contact administration.';
 
       return NextResponse.json({
         error: userFriendlyError

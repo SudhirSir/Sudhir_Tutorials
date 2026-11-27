@@ -36,7 +36,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'Teacher not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ teacher: user });
+    const { passwordHash, recoveryPinHash, ...safeTeacher } = user;
+    return NextResponse.json({ teacher: safeTeacher });
   } catch (error) {
     console.error('Error fetching teacher profile:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

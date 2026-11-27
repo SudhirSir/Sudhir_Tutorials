@@ -197,7 +197,7 @@ export function Storefront({ onGoToLibrary }: StorefrontProps = {}) {
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "1.5rem" }}>
-          {uniqueItems.map((item) => {
+          {(!session ? uniqueItems.slice(0, 3) : uniqueItems).map((item) => {
             const isPurchased = purchasedSet.has(item.id);
             const isPending = pendingSet.has(item.id);
 
@@ -270,6 +270,25 @@ export function Storefront({ onGoToLibrary }: StorefrontProps = {}) {
             );
           })}
         </div>
+
+        {/* Simple single-line login prompt */}
+        {!session && (
+          <p style={{ textAlign: "center", marginTop: "2rem", fontSize: "0.95rem", color: "var(--text-muted)", fontWeight: 500 }}>
+            Login to{" "}
+            <Link
+              href="/store-login"
+              style={{
+                color: "var(--primary)",
+                fontWeight: 700,
+                textDecoration: "underline",
+                textUnderlineOffset: "3px"
+              }}
+            >
+              ST Store
+            </Link>{" "}
+            to view more mock tests and materials →
+          </p>
+        )}
       </div>
 
       {/* Payment Gateway Modal */}

@@ -68,15 +68,26 @@ export async function GET(req: Request) {
     let studentBoard = searchParams.get('board') || null;
 
     if (session.user.role === 'STUDENT' && (!studentClass || !studentBoard)) {
-      const userProfile = await appCache.getOrSet(`student-profile:${session.user.id}`, () => {
-        return withDbRetry(() => prisma.studentProfile.findUnique({
-          where: { userId: session.user.id },
-          select: { className: true, board: true }
+      const userWithDetails = await appCache.getOrSet(`student-profile-batches:${session.user.id}`, () => {
+        return withDbRetry(() => prisma.user.findUnique({
+          where: { id: session.user.id },
+          select: {
+            studentProfile: { select: { className: true, board: true } },
+            studentBatches: { select: { className: true } }
+          }
         }));
       }, 120);
 
-      if (userProfile?.className) studentClass = userProfile.className;
-      if (userProfile?.board) studentBoard = userProfile.board;
+      if (userWithDetails) {
+        if (userWithDetails.studentProfile?.className) {
+          studentClass = userWithDetails.studentProfile.className;
+        } else if (userWithDetails.studentBatches && userWithDetails.studentBatches.length > 0) {
+          studentClass = userWithDetails.studentBatches[0].className;
+        }
+        if (userWithDetails.studentProfile?.board) {
+          studentBoard = userWithDetails.studentProfile.board;
+        }
+      }
     }
 
     if (scope === 'test' && mockTestId) {
@@ -111,16 +122,15 @@ export async function GET(req: Request) {
           orderBy: { createdAt: 'asc' }
         }));
 
-        // Track highest score (best attempt) achieved per student
-        const bestAttemptsMap = new Map<string, any>();
+        // Strictly consider ONLY the 1st attempt per student for ranking (no student repeats, no retakes count)
+        const firstAttemptsMap = new Map<string, any>();
         for (const sub of allSubmissions) {
-          const existing = bestAttemptsMap.get(sub.studentId);
-          if (!existing || sub.score > existing.score || (sub.score === existing.score && sub.timeTaken < existing.timeTaken)) {
-            bestAttemptsMap.set(sub.studentId, sub);
+          if (!firstAttemptsMap.has(sub.studentId)) {
+            firstAttemptsMap.set(sub.studentId, sub);
           }
         }
 
-        const leaderboardList = Array.from(bestAttemptsMap.values());
+        const leaderboardList = Array.from(firstAttemptsMap.values());
 
         // Strictly rank students based on marks achieved in descending order:
         // 1. Score (descending - highest marks achieved = Rank 1)
@@ -181,7 +191,7 @@ export async function GET(req: Request) {
     // OVERALL CLASS / BATCH LEADERBOARD (ACROSS ALL MOCK TESTS)
     const cacheKey = `leaderboard:overall:${studentClass || 'ALL'}:${studentBoard || 'ALL'}`;
     const overallResult = await appCache.getOrSet(cacheKey, async () => {
-      const testWhere: any = { isPublished: true, isStoreItem: false };
+      const testWhere: any = { isPublished: true };
       if (studentClass && studentClass !== 'ALL') {
         const matchingCls = getMatchingClassNames(studentClass);
         if (matchingCls.length > 0) {
@@ -199,19 +209,55 @@ export async function GET(req: Request) {
 
       const matchingTests = await withDbRetry(() => prisma.chapterMockTest.findMany({
         where: testWhere,
-        select: { id: true, totalMarks: true, passingMarks: true }
+        select: { id: true, title: true, chapterName: true, totalMarks: true, passingMarks: true }
       }));
 
-      // Index test passing marks in O(1) Map
-      const testPassingMarksMap = new Map<string, number>();
+      // Index test details in O(1) Map
+      const testDetailsMap = new Map<string, { totalMarks: number; passingMarks: number }>();
+      let totalClassMarks = 0;
       for (const t of matchingTests) {
-        testPassingMarksMap.set(t.id, t.passingMarks || 4);
+        const tMarks = t.totalMarks || 10;
+        const pMarks = t.passingMarks || 4;
+        testDetailsMap.set(t.id, { totalMarks: tMarks, passingMarks: pMarks });
+        totalClassMarks += tMarks;
       }
 
       const testIds = matchingTests.map(t => t.id);
 
+      // Find all students registered in this class/batch
+      const matchingCls = (studentClass && studentClass !== 'ALL') ? getMatchingClassNames(studentClass) : [];
+      const studentWhere: any = { role: 'STUDENT' };
+      if (matchingCls.length > 0) {
+        studentWhere.OR = [
+          { studentProfile: { className: { in: matchingCls } } },
+          { studentBatches: { some: { className: { in: matchingCls } } } }
+        ];
+      }
+      if (studentBoard && studentBoard !== 'ALL' && studentBoard !== 'All Boards') {
+        const matchingBds = getMatchingBoards(studentBoard);
+        if (matchingBds.length > 0) {
+          studentWhere.studentProfile = {
+            ...(studentWhere.studentProfile || {}),
+            board: { in: matchingBds }
+          };
+        }
+      }
+
+      const classStudents = await withDbRetry(() => prisma.user.findMany({
+        where: studentWhere,
+        select: {
+          id: true,
+          name: true,
+          username: true,
+          photoUrl: true,
+          studentProfile: {
+            select: { rollNumber: true, className: true, board: true, photoUrl: true }
+          }
+        }
+      }));
+
       // Fetch all submissions for these tests ordered by earliest creation date
-      const allSubmissions = await withDbRetry(() => prisma.chapterMockSubmission.findMany({
+      const allSubmissions = testIds.length > 0 ? await withDbRetry(() => prisma.chapterMockSubmission.findMany({
         where: { mockTestId: { in: testIds } },
         include: {
           student: {
@@ -227,9 +273,9 @@ export async function GET(req: Request) {
           }
         },
         orderBy: { createdAt: 'asc' }
-      }));
+      })) : [];
 
-      // Group by student & mockTestId -> keep HIGHEST SCORE attempt per student
+      // Group by student & mockTestId -> strictly evaluate ONLY THE 1ST ATTEMPT per mock test
       const studentTestMap = new Map<string, Map<string, any>>();
 
       for (const sub of allSubmissions) {
@@ -237,62 +283,104 @@ export async function GET(req: Request) {
           studentTestMap.set(sub.studentId, new Map());
         }
         const testMap = studentTestMap.get(sub.studentId)!;
-        const existing = testMap.get(sub.mockTestId);
-        if (!existing || sub.score > existing.score || (sub.score === existing.score && sub.timeTaken < existing.timeTaken)) {
+        if (!testMap.has(sub.mockTestId)) {
           testMap.set(sub.mockTestId, sub);
         }
       }
 
-      // Compute aggregate metrics per student using O(1) test lookup
-      const aggregateList: any[] = [];
+      // Catalog all students (both enrolled students in class & any student with attempts)
+      const studentInfoMap = new Map<string, any>();
+      for (const s of classStudents) {
+        const studentName = s.name?.trim() || s.username || 'Student';
+        const rollNo = s.studentProfile?.rollNumber;
+        const username = s.username || '';
+        const displayId = rollNo || username || s.id;
+        const boardVal = s.studentProfile?.board;
+        const cleanBoard = (boardVal && boardVal !== 'N/A' && boardVal !== 'All Boards') ? boardVal : (studentBoard && studentBoard !== 'ALL' && studentBoard !== 'All Boards' ? studentBoard : null);
 
-      studentTestMap.forEach((testMap, studentId) => {
-        let totalScore = 0;
-        let totalTimeTaken = 0;
-        let testsAttempted = 0;
-        let testsPassed = 0;
-        let firstSub: any = null;
-
-        testMap.forEach((sub) => {
-          if (!firstSub) firstSub = sub;
-          totalScore += sub.score;
-          totalTimeTaken += sub.timeTaken;
-          testsAttempted += 1;
-          const passLimit = testPassingMarksMap.get(sub.mockTestId) || 4;
-          if (sub.score >= passLimit) testsPassed += 1;
+        studentInfoMap.set(s.id, {
+          studentId: s.id,
+          studentName,
+          username,
+          rollNumber: rollNo || username,
+          displayId,
+          photoUrl: s.photoUrl || s.studentProfile?.photoUrl || null,
+          className: s.studentProfile?.className || studentClass || 'N/A',
+          board: cleanBoard,
         });
+      }
 
-        if (firstSub) {
-          const studentName = firstSub.student?.name?.trim() || firstSub.student?.username || 'Student';
-          const rollNo = firstSub.student?.studentProfile?.rollNumber;
-          const username = firstSub.student?.username || '';
-          const displayId = rollNo || username || studentId;
-          const boardVal = firstSub.student?.studentProfile?.board;
+      for (const sub of allSubmissions) {
+        if (!studentInfoMap.has(sub.studentId) && sub.student) {
+          const studentName = sub.student.name?.trim() || sub.student.username || 'Student';
+          const rollNo = sub.student.studentProfile?.rollNumber;
+          const username = sub.student.username || '';
+          const displayId = rollNo || username || sub.studentId;
+          const boardVal = sub.student.studentProfile?.board;
           const cleanBoard = (boardVal && boardVal !== 'N/A' && boardVal !== 'All Boards') ? boardVal : (studentBoard && studentBoard !== 'ALL' && studentBoard !== 'All Boards' ? studentBoard : null);
 
-          aggregateList.push({
-            studentId,
+          studentInfoMap.set(sub.studentId, {
+            studentId: sub.studentId,
             studentName,
             username,
             rollNumber: rollNo || username,
             displayId,
-            photoUrl: firstSub.student?.photoUrl || firstSub.student?.studentProfile?.photoUrl || null,
-            className: firstSub.student?.studentProfile?.className || studentClass || 'N/A',
+            photoUrl: sub.student.photoUrl || sub.student.studentProfile?.photoUrl || null,
+            className: sub.student.studentProfile?.className || studentClass || 'N/A',
             board: cleanBoard,
-            totalScore,
-            totalTimeTaken,
-            testsAttempted,
-            testsPassed
           });
         }
+      }
+
+      // Compute aggregate metrics per student
+      const aggregateList: any[] = [];
+
+      studentInfoMap.forEach((info, studentId) => {
+        const testMap = studentTestMap.get(studentId) || new Map();
+        let totalScore = 0;
+        let totalTimeTaken = 0;
+        let testsAttempted = 0;
+        let testsPassed = 0;
+        let attemptedPossibleMarks = 0;
+
+        testMap.forEach((sub, tId) => {
+          totalScore += sub.score;
+          totalTimeTaken += (sub.timeTaken || 0);
+          testsAttempted += 1;
+          const tDetails = testDetailsMap.get(tId);
+          const passLimit = tDetails?.passingMarks || 4;
+          const totalMarks = tDetails?.totalMarks || 10;
+          attemptedPossibleMarks += totalMarks;
+          if (sub.score >= passLimit) testsPassed += 1;
+        });
+
+        const accuracy = attemptedPossibleMarks > 0 ? Math.round((totalScore / attemptedPossibleMarks) * 100) : 0;
+
+        aggregateList.push({
+          ...info,
+          totalScore: Math.round(totalScore * 10) / 10,
+          totalTimeTaken,
+          testsAttempted,
+          testsPassed,
+          totalClassTests: matchingTests.length,
+          totalClassMarks,
+          accuracy
+        });
       });
 
       // Rank overall:
-      // 1. Total Score (descending)
-      // 2. Total Time Taken (ascending)
+      // 1. Attempted students first
+      // 2. Highest Total Score (descending)
+      // 3. Highest Accuracy (descending)
+      // 4. Lowest Total Time Taken (ascending)
+      // 5. Name alphabetically
       aggregateList.sort((a, b) => {
+        if (a.testsAttempted > 0 && b.testsAttempted === 0) return -1;
+        if (b.testsAttempted > 0 && a.testsAttempted === 0) return 1;
         if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
-        return a.totalTimeTaken - b.totalTimeTaken;
+        if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+        if (a.totalTimeTaken !== b.totalTimeTaken) return a.totalTimeTaken - b.totalTimeTaken;
+        return a.studentName.localeCompare(b.studentName);
       });
 
       const rankedOverall = aggregateList.map((entry, index) => ({
@@ -304,6 +392,8 @@ export async function GET(req: Request) {
         scope: 'overall',
         targetClass: studentClass || 'All Classes',
         targetBoard: studentBoard || 'All Boards',
+        totalClassTests: matchingTests.length,
+        totalClassMarks,
         leaderboard: rankedOverall,
         success: true
       };

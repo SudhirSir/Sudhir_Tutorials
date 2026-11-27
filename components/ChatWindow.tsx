@@ -1492,16 +1492,6 @@ export function ChatWindow({ currentUserId, onMessagesRead, initialSelectedUserI
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: sseConnected ? '#10b981' : '#f59e0b', display: 'inline-block', flexShrink: 0 }} title={sseConnected ? 'Live' : 'Polling'} />
             </div>
             <div style={{ display: 'flex', gap: '5px', alignItems: 'center', flexShrink: 0 }}>
-              {!showUserSearch && sortedContacts.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => { setChatSelectMode(true); setSelectedChatIds([]); }}
-                  title="Select multiple chats"
-                  style={{ padding: '4px 8px', borderRadius: 16, background: 'var(--card-bg-alt)', border: '1px solid var(--border)', color: 'var(--text)', fontSize: '0.73rem', fontWeight: 700, cursor: 'pointer', transition: '0.18s', whiteSpace: 'nowrap' }}
-                >
-                  ☑️ Select
-                </button>
-              )}
               <button type="button" onClick={openNewGroupModal}
                 style={{ padding: '4px 8px', borderRadius: 16, background: 'var(--card-bg-alt)', border: '1px solid var(--border)', color: 'var(--text)', fontSize: '0.73rem', fontWeight: 700, cursor: 'pointer', transition: '0.18s', whiteSpace: 'nowrap' }}>
                 👥 Group

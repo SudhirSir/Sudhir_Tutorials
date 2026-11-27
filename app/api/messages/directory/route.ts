@@ -39,11 +39,13 @@ export async function GET(req: Request) {
             className: true,
             batch: true,
             grade: true,
+            photoUrl: true,
           }
         },
         teacherProfile: {
           select: {
-            subject: true
+            subject: true,
+            photoUrl: true,
           }
         }
       },
@@ -56,7 +58,7 @@ export async function GET(req: Request) {
       name: u.name,
       username: u.username,
       role: u.role,
-      photoUrl: u.photoUrl || null,
+      photoUrl: u.photoUrl || u.studentProfile?.photoUrl || u.teacherProfile?.photoUrl || null,
       className: u.studentProfile?.className || u.studentProfile?.grade || null,
       batch: u.studentProfile?.batch || null,
       grade: u.studentProfile?.grade || null,

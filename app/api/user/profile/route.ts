@@ -69,6 +69,41 @@ export async function GET(req: Request) {
       ? user.teacherProfile
       : null;
 
+    // For students, dynamically compute current attendance percentage and academic performance
+    if (user.role === 'STUDENT' && profile) {
+      const [attRecords, testResults] = await Promise.all([
+        withDbRetry(() => prisma.attendance.findMany({
+          where: { studentId: targetUserId },
+          select: { status: true }
+        })),
+        withDbRetry(() => prisma.testResult.findMany({
+          where: { studentId: targetUserId, test: { isPublished: true } },
+          select: { marks: true, totalMarks: true }
+        }))
+      ]);
+
+      const totalDays = attRecords.length;
+      const presentDays = attRecords.filter((a: any) => a.status === 'PRESENT' || a.status === 'LATE').length;
+      const attendancePercent = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 100;
+
+      const totalObtained = testResults.reduce((acc: number, r: any) => acc + (r.marks || 0), 0);
+      const totalMax = testResults.reduce((acc: number, r: any) => acc + (r.totalMarks || 100), 0);
+      const perfPercent = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : null;
+      const academicPerformance = totalMax > 0
+        ? `${perfPercent}% (${totalObtained}/${totalMax} Marks)`
+        : 'Good (No Published Tests Yet)';
+
+      profile = {
+        ...profile,
+        attendancePercent,
+        attendanceTotal: totalDays,
+        attendancePresent: presentDays,
+        marksObtained: totalObtained,
+        marksTotal: totalMax,
+        academicPerformance
+      } as any;
+    }
+
     // Strip sensitive contact/financial fields of teachers from student viewers
     if (session.user.role === 'STUDENT' && user.role === 'TEACHER' && profile) {
       profile = {
@@ -179,10 +214,31 @@ export async function PUT(req: Request) {
     const userRole = session.user.role?.toUpperCase();
 
     if (userRole === 'STUDENT') {
-      console.log(`[API PUT /api/user/profile] Upserting StudentProfile for userId: ${session.user.id}`);
+      console.log(`[API PUT /api/user/profile] Updating StudentProfile for userId: ${session.user.id}`);
       const currentProfile = await withDbRetry(() => prisma.studentProfile.findUnique({
         where: { userId: session.user.id }
       }));
+
+      // Non-admin students can strictly ONLY update their email address
+      if (!isAdmin) {
+        if (email !== undefined) {
+          const isEmailChanged = email !== currentProfile?.email;
+          await withDbRetry(() => prisma.studentProfile.upsert({
+            where: { userId: session.user.id },
+            update: {
+              email,
+              ...(isEmailChanged && { emailVerified: false })
+            },
+            create: {
+              userId: session.user.id,
+              email,
+              emailVerified: false
+            }
+          }));
+        }
+        return NextResponse.json({ success: true });
+      }
+
       const isEmailChanged = email !== undefined && email !== currentProfile?.email;
 
       await withDbRetry(() => prisma.studentProfile.upsert({

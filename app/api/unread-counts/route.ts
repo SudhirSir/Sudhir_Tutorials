@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { prisma, withDbRetry } from '@/lib/prisma';
+import { appCache } from '@/lib/cache';
 
 export async function GET() {
   try {
@@ -15,20 +16,25 @@ export async function GET() {
 
     const userId = session.user.id;
 
-    // Fetch counts in a single database round-trip for optimal speed
-    const countsResult = await withDbRetry(async () => {
-      const results = await prisma.$queryRaw<any[]>`
-        SELECT 
-          (SELECT COUNT(*)::int FROM "Notification" WHERE "userId" = ${userId} AND "isRead" = false) as "unreadNotifications",
-          (SELECT COUNT(*)::int FROM "Message" WHERE "receiverId" = ${userId} AND "isRead" = false) as "unreadMessages"
-      `;
-      return results[0];
-    });
+    // Singleflight cached count lookup (3s TTL) prevents connection spikes across multi-tab / rapid navigation
+    const cacheKey = `counts:unread:${userId}`;
+    const counts = await appCache.getOrSet(cacheKey, async () => {
+      const results = await withDbRetry(async () => {
+        return prisma.$queryRaw<any[]>`
+          SELECT 
+            (SELECT COUNT(*)::int FROM "Notification" WHERE "userId" = ${userId} AND "isRead" = false) as "unreadNotifications",
+            (SELECT COUNT(*)::int FROM "Message" WHERE "receiverId" = ${userId} AND "isRead" = false) as "unreadMessages"
+        `;
+      });
 
-    const unreadNotifications = countsResult?.unreadNotifications || 0;
-    const unreadMessages = countsResult?.unreadMessages || 0;
+      const row = results[0];
+      return {
+        unreadNotifications: row?.unreadNotifications || 0,
+        unreadMessages: row?.unreadMessages || 0
+      };
+    }, 3);
 
-    return NextResponse.json({ unreadNotifications, unreadMessages });
+    return NextResponse.json(counts);
   } catch (error) {
     console.error('Error fetching unread counts:', error);
     return NextResponse.json({ unreadNotifications: 0, unreadMessages: 0 });

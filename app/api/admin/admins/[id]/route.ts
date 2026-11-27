@@ -33,7 +33,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'Admin not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ admin: user });
+    const { passwordHash, recoveryPinHash, ...safeAdmin } = user;
+    return NextResponse.json({ admin: safeAdmin });
   } catch (error) {
     console.error('Error fetching admin profile:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

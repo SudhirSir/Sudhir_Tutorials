@@ -172,6 +172,7 @@ function TeacherDashboardContent() {
   const [attStudents, setAttStudents] = useState<any[]>([]);
   const [attRecords, setAttRecords] = useState<Record<string, string>>({});
   const [isSavingAtt, setIsSavingAtt] = useState(false);
+  const [isAttAlreadyMarked, setIsAttAlreadyMarked] = useState(false);
   
   // Material Upload Form
   const [matTitle, setMatTitle] = useState('');
@@ -1136,6 +1137,9 @@ function TeacherDashboardContent() {
             records[r.studentId] = r.status;
           });
           setAttRecords(records);
+          setIsAttAlreadyMarked(aData.attendance && aData.attendance.length > 0);
+        } else {
+          setIsAttAlreadyMarked(false);
         }
       }
     } catch (e) { console.error(e); }
@@ -1155,8 +1159,17 @@ function TeacherDashboardContent() {
         body: JSON.stringify({ batchId: attBatchId, date: attDate, records })
       });
 
-      if (res.ok) alert('Attendance saved successfully!');
-      else alert('Failed to save attendance');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.alreadyMarked) {
+          alert('⚠️ Attendance for this day was already marked! Records updated successfully.');
+        } else {
+          alert('✅ Attendance saved successfully!');
+        }
+        setIsAttAlreadyMarked(true);
+      } else {
+        alert('Failed to save attendance');
+      }
     } catch (e) { console.error(e); }
     finally { setIsSavingAtt(false); }
   };
@@ -1823,13 +1836,20 @@ function TeacherDashboardContent() {
                 <input type="date" value={attDate} onChange={e => setAttDate(e.target.value)} style={{ padding: '0.85rem', background: 'var(--input-bg)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '12px', width: '100%' }} />
               </div>
 
+              {isAttAlreadyMarked && (
+                <div style={{ marginTop: '0.85rem', padding: '0.65rem 0.85rem', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#10b981', fontSize: '0.82rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span>✅</span>
+                  <span>Attendance for this date is already marked!</span>
+                </div>
+              )}
+
               <button 
                 className="btn-primary" 
                 onClick={handleSaveAttendance} 
                 disabled={isSavingAtt || !attBatchId || attStudents.length === 0}
-                style={{ width: '100%', background: '#10b981', marginTop: '1rem' }}
+                style={{ width: '100%', background: isAttAlreadyMarked ? '#2563eb' : '#10b981', marginTop: '1rem' }}
               >
-                {isSavingAtt ? 'Saving...' : 'Save Attendance'}
+                {isSavingAtt ? 'Saving...' : isAttAlreadyMarked ? 'Update Attendance (Already Marked)' : 'Save Attendance'}
               </button>
            </div>
 

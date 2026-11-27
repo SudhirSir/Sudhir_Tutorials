@@ -117,23 +117,29 @@ export async function POST(req: Request) {
         where: { key: { startsWith: 'classFee_' } }
       }));
       
-      const newKeys = Object.keys(classFees).map(c => `classFee_${c}`);
+      const newKeysSet = new Set(Object.keys(classFees).map(c => `classFee_${c}`));
       
-      // Delete any setting that is no longer in newKeys
-      for (const s of existingSettings) {
-        if (!newKeys.includes(s.key)) {
-          await withDbRetry(() => prisma.systemSetting.delete({ where: { id: s.id } }));
-        }
-      }
+      // Delete any setting that is no longer in newKeys in a single batch query
+      const idsToDelete = existingSettings
+        .filter(s => !newKeysSet.has(s.key))
+        .map(s => s.id);
 
-      // Upsert new ones
-      for (const [className, fee] of Object.entries(classFees)) {
-        await withDbRetry(() => prisma.systemSetting.upsert({
-          where: { key: `classFee_${className}` },
-          update: { value: String(fee) },
-          create: { key: `classFee_${className}`, value: String(fee) }
+      if (idsToDelete.length > 0) {
+        await withDbRetry(() => prisma.systemSetting.deleteMany({
+          where: { id: { in: idsToDelete } }
         }));
       }
+
+      // Upsert class fees concurrently
+      await Promise.all(
+        Object.entries(classFees).map(([className, fee]) =>
+          withDbRetry(() => prisma.systemSetting.upsert({
+            where: { key: `classFee_${className}` },
+            update: { value: String(fee) },
+            create: { key: `classFee_${className}`, value: String(fee) }
+          }))
+        )
+      );
     }
 
     await logActivity(

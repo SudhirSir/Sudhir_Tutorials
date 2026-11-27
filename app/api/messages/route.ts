@@ -52,10 +52,26 @@ export async function GET() {
           createdAt: true,
           isRead: true,
           sender: {
-            select: { id: true, name: true, username: true, role: true, photoUrl: true }
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              role: true,
+              photoUrl: true,
+              studentProfile: { select: { photoUrl: true } },
+              teacherProfile: { select: { photoUrl: true } }
+            }
           },
           receiver: {
-            select: { id: true, name: true, username: true, role: true, photoUrl: true }
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              role: true,
+              photoUrl: true,
+              studentProfile: { select: { photoUrl: true } },
+              teacherProfile: { select: { photoUrl: true } }
+            }
           }
         },
         orderBy: { createdAt: 'desc' },
@@ -80,7 +96,15 @@ export async function GET() {
           createdAt: true,
           isRead: true,
           sender: {
-            select: { id: true, name: true, username: true, role: true, photoUrl: true }
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              role: true,
+              photoUrl: true,
+              studentProfile: { select: { photoUrl: true } },
+              teacherProfile: { select: { photoUrl: true } }
+            }
           },
           group: {
             select: { id: true, name: true, photoUrl: true }
@@ -115,14 +139,14 @@ export async function GET() {
         name: m.sender.name,
         username: m.sender.username,
         role: m.sender.role,
-        photoUrl: formatPhotoUrl(m.sender.id, m.sender.photoUrl)
+        photoUrl: formatPhotoUrl(m.sender.id, m.sender.photoUrl || m.sender.studentProfile?.photoUrl || m.sender.teacherProfile?.photoUrl)
       } : undefined,
       receiver: m.receiver ? {
         id: m.receiver.id,
         name: m.receiver.name,
         username: m.receiver.username,
         role: m.receiver.role,
-        photoUrl: formatPhotoUrl(m.receiver.id, m.receiver.photoUrl)
+        photoUrl: formatPhotoUrl(m.receiver.id, m.receiver.photoUrl || m.receiver.studentProfile?.photoUrl || m.receiver.teacherProfile?.photoUrl)
       } : undefined,
       group: m.group ? {
         id: m.group.id,

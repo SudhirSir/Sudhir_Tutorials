@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -58,17 +58,27 @@ export default function Home() {
   // Mobile Navigation Drawer state
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
-  // AI Assistant states
+  // ST Guru Ji AI Doubt Solver states
+  const MAX_FREE_DOUBTS = 3;
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [doubtText, setDoubtText] = useState<string>("");
   const [doubtResponse, setDoubtResponse] = useState<string>("");
+  const [doubtSubject, setDoubtSubject] = useState<string>("");
   const [typingDoubt, setTypingDoubt] = useState<boolean>(false);
   const [aiQuestionsAsked, setAiQuestionsAsked] = useState<number>(0);
   const [aiLimitReached, setAiLimitReached] = useState<boolean>(false);
+  const [isSpeakingDoubt, setIsSpeakingDoubt] = useState<boolean>(false);
+  const [isListeningVoice, setIsListeningVoice] = useState<boolean>(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [doubtError, setDoubtError] = useState<string>("");
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState<boolean>(false);
 
   useEffect(() => {
-    const asked = parseInt(safeLocalStorage.getItem('st_guru_ji_asked') || '0', 10);
-    setAiQuestionsAsked(asked);
-    if (asked >= 2) {
+    const storedCount = safeLocalStorage.getItem('st_guru_ji_free_doubts') || safeLocalStorage.getItem('st_guru_ji_asked') || '0';
+    const asked = parseInt(storedCount, 10);
+    const count = isNaN(asked) ? 0 : asked;
+    setAiQuestionsAsked(count);
+    if (count >= MAX_FREE_DOUBTS) {
       setAiLimitReached(true);
     }
   }, []);
@@ -214,51 +224,142 @@ export default function Home() {
 
 
 
-  // Simulated AI Doubt Solver
-  const handleSolveDoubt = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!doubtText.trim()) return;
+  // ST Guru Ji AI Doubt Solver Handler
+  const handleSolveDoubt = async (e?: React.FormEvent, customQuery?: string) => {
+    if (e) e.preventDefault();
+    const query = (customQuery || doubtText).trim();
+    if (!query) return;
 
-    if (aiLimitReached) {
-      return;
-    }
-
-    const newCount = aiQuestionsAsked + 1;
-    setAiQuestionsAsked(newCount);
-    safeLocalStorage.setItem('st_guru_ji_asked', newCount.toString());
-
-    if (newCount > 2) {
+    if (aiQuestionsAsked >= MAX_FREE_DOUBTS) {
       setAiLimitReached(true);
+      setShowSubscriptionModal(true);
       return;
     }
 
     setTypingDoubt(true);
+    setDoubtError("");
     setDoubtResponse("");
 
-    const query = doubtText.toLowerCase();
-    let responseText = "That's a great question! Let's solve it. ";
+    try {
+      const res = await fetch('/api/public/guru-ji', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: query,
+          image: photoPreview || undefined
+        })
+      });
 
-    if (query.includes('newton') || query.includes('law')) {
-      responseText += "Newton's Laws of Motion are foundational: \n1. First Law (Inertia): An object remains at rest or constant velocity unless acted upon by a force. \n2. Second Law: F = ma (Force equals mass times acceleration). \n3. Third Law: For every action, there is an equal and opposite reaction.";
-    } else if (query.includes('photosynthesis') || query.includes('plant')) {
-      responseText += "Photosynthesis is the process by which green plants manufacture food: \n6CO₂ + 6H₂O + light energy → C₆H₁₂O₆ + 6O₂. It takes place in the chloroplasts using chlorophyll pigment.";
-    } else if (query.includes('gravity') || query.includes('earth')) {
-      responseText += "Gravity is the force of attraction between masses. Acceleration due to gravity (g) on Earth's surface is approximately 9.8 m/s². The universal law of gravitation is F = G(m₁m₂)/r².";
-    } else if (query.includes('quadratic') || query.includes('formula')) {
-      responseText += "The quadratic formula solves ax² + bx + c = 0. It is: x = [-b ± √(b² - 4ac)] / 2a. The term (b² - 4ac) is the discriminant, determining the nature of the roots.";
-    } else {
-      responseText += "Let's review the fundamental steps: Identify your given variables, choose the correct formula (e.g. kinematic equations or conservation laws), perform algebraic simplification, and verify your units. Ask your teacher in the next live lecture for an interactive walkthrough!";
-    }
-
-    let i = 0;
-    const interval = setInterval(() => {
-      setDoubtResponse(prev => prev + responseText.charAt(i));
-      i++;
-      if (i >= responseText.length) {
-        clearInterval(interval);
-        setTypingDoubt(false);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to get answer from ST Guru Ji');
       }
-    }, 20);
+
+      const newCount = aiQuestionsAsked + 1;
+      setAiQuestionsAsked(newCount);
+      safeLocalStorage.setItem('st_guru_ji_free_doubts', newCount.toString());
+      safeLocalStorage.setItem('st_guru_ji_asked', newCount.toString());
+
+      if (newCount >= MAX_FREE_DOUBTS) {
+        setAiLimitReached(true);
+        setTimeout(() => {
+          setShowSubscriptionModal(true);
+        }, 1200);
+      }
+
+      setDoubtSubject(data.subject || "");
+      
+      const fullText = data.answer || "";
+      let i = 0;
+      const step = Math.max(1, Math.floor(fullText.length / 50));
+      const interval = setInterval(() => {
+        i += step;
+        if (i >= fullText.length) {
+          setDoubtResponse(fullText);
+          clearInterval(interval);
+          setTypingDoubt(false);
+        } else {
+          setDoubtResponse(fullText.slice(0, i));
+        }
+      }, 15);
+
+    } catch (err: any) {
+      console.error("Doubt solve error:", err);
+      setDoubtError(err.message || "Failed to solve doubt. Please try again.");
+      setTypingDoubt(false);
+    }
+  };
+
+  // Toggle voice reading with Web Speech API
+  const toggleSpeech = () => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    if (isSpeakingDoubt) {
+      window.speechSynthesis.cancel();
+      setIsSpeakingDoubt(false);
+      return;
+    }
+    if (!doubtResponse) return;
+
+    const cleanSpeech = doubtResponse.replace(/[*_#•`-]/g, ' ').replace(/\s+/g, ' ');
+    const utterance = new SpeechSynthesisUtterance(cleanSpeech);
+    utterance.rate = 0.95;
+    utterance.pitch = 0.95;
+
+    const voices = window.speechSynthesis.getVoices();
+    const hindiVoice = voices.find(v => v.lang.includes('hi') || v.lang.includes('IN'));
+    if (hindiVoice) utterance.voice = hindiVoice;
+
+    utterance.onend = () => setIsSpeakingDoubt(false);
+    utterance.onerror = () => setIsSpeakingDoubt(false);
+
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    setIsSpeakingDoubt(true);
+  };
+
+  // Voice speech-to-text input
+  const startVoiceInput = () => {
+    if (typeof window === 'undefined') return;
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert("Voice recognition is not supported in this browser. Please type your doubt.");
+      return;
+    }
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'hi-IN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      setIsListeningVoice(true);
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0]?.[0]?.transcript;
+        if (transcript) {
+          setDoubtText(transcript);
+        }
+        setIsListeningVoice(false);
+      };
+      recognition.onerror = () => setIsListeningVoice(false);
+      recognition.onend = () => setIsListeningVoice(false);
+      recognition.start();
+    } catch (e) {
+      setIsListeningVoice(false);
+    }
+  };
+
+  // Photo upload handling
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      alert("Image is too large. Please select a photo under 4MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPhotoPreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -288,109 +389,102 @@ export default function Home() {
         <ThemeToggle />
       </div>
 
-      {/* VRSA Floating Capsule Navbar with Single Row Brand & Mobile Hamburger Drawer */}
-      <header className="vrsa-floating-nav" style={{ position: 'fixed', top: '0.75rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1000 }}>
-        <Link href="/" className="navbar-logo" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.6rem', whiteSpace: 'nowrap' }}>
-          <Image src="/logo.png" alt="Sudhir Tutorials Logo" className="logo-img" width={36} height={36} style={{ width: '36px', height: '36px', objectFit: 'contain', flexShrink: 0 }} priority />
-          <span className="logo-text" style={{ whiteSpace: 'nowrap', fontSize: '1.22rem', fontWeight: 900 }}>
-            <span className="text-red">SUDHIR</span> <span className="text-blue">TUTORIALS</span>
-          </span>
-        </Link>
-
-        {/* Right Actions & Navigation Links */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', marginLeft: 'auto' }}>
-          {/* Desktop Navigation Links */}
-          <nav className="vrsa-nav-links">
-            <Link href="/ncert-solutions" className="vrsa-nav-link" style={{ color: '#ef4444', fontWeight: 800 }}>NCERT Solutions</Link>
-            <Link href="#programs" className="vrsa-nav-link">Flagship Programs</Link>
-            <Link href="#edupred-ai" className="vrsa-nav-link">EduPred AI™</Link>
-            <Link href="/admissions" className="vrsa-nav-link">Admissions</Link>
-            <Link href="#storefront" className="vrsa-nav-link">ST Store</Link>
-            <Link href="#about" className="vrsa-nav-link">Why Us</Link>
-            <Link href="/careers" className="vrsa-nav-link">Careers</Link>
-          </nav>
-
-          <Link href="/login" className="login-portal-btn desktop-only">
-            Login Portal <span className="arrow">→</span>
+      {/* Full-Width Sleek Fixed Top Navbar (Reference Design, No Floating Pill) */}
+      <header className="st-topbar">
+        <div className="st-topbar-inner">
+          <Link href="/" className="navbar-logo" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.55rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            <Image src="/logo.png" alt="Sudhir Tutorials Logo" className="logo-img" width={32} height={32} style={{ width: '32px', height: '32px', objectFit: 'contain', flexShrink: 0 }} priority />
+            <span className="logo-text" style={{ whiteSpace: 'nowrap', fontSize: 'clamp(1.16rem, 2.8vw, 1.38rem)', fontWeight: 900, letterSpacing: '0.3px' }}>
+              <span className="text-red">SUDHIR</span> <span className="text-blue">TUTORIALS</span>
+            </span>
           </Link>
 
-          {/* Mobile 3-Lines / 3-Dots Hamburger Toggle */}
-          <button 
-            onClick={() => setMobileMenuOpen(v => !v)}
-            aria-label="Toggle Navigation Menu"
-            className="vrsa-mobile-menu-btn"
-            style={{
-              background: 'var(--card-bg)',
-              border: '1px solid var(--border)',
-              color: 'var(--text)',
-              width: '36px',
-              height: '36px',
-              borderRadius: '50%',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              fontSize: '1.25rem',
-              fontWeight: 800,
-              flexShrink: 0,
-              position: 'relative',
-              zIndex: 1002
-            }}
-          >
-            {mobileMenuOpen ? '✕' : '⋮'}
-          </button>
+          {/* Desktop Navigation Links (Suggested Navbar List) */}
+          <nav className="st-topbar-nav" aria-label="Primary Navigation">
+            <Link href="/" className="st-topbar-link">Home</Link>
+            <Link href="#programs" className="st-topbar-link">Courses</Link>
+            <Link href="/ncert-solutions" className="st-topbar-link">NCERT Solutions</Link>
+            <Link href="#guru-ji" className="st-topbar-link">GuruJi AI</Link>
+            <Link href="#edupred-ai" className="st-topbar-link">EduPred AI</Link>
+            <Link href="#storefront" className="st-topbar-link">ST Store</Link>
+            <Link href="#about" className="st-topbar-link">About Us</Link>
+          </nav>
+
+          {/* Right Actions & Mobile Hamburger Toggle */}
+          <div className="st-topbar-actions">
+            <Link href="/login" className="st-topbar-cta desktop-only">
+              Login Portal <span className="arrow">→</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(v => !v)}
+              aria-label="Toggle Navigation Menu"
+              aria-expanded={mobileMenuOpen}
+              className="vrsa-mobile-menu-btn"
+              style={{
+                background: 'var(--surface-light)',
+                border: '1px solid rgba(128, 128, 128, 0.25)',
+                color: 'var(--text-heading)',
+                width: '36px',
+                height: '36px',
+                borderRadius: '10px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                fontSize: '1.15rem',
+                fontWeight: 800,
+                flexShrink: 0,
+                position: 'relative',
+                zIndex: 1002
+              }}
+            >
+              {mobileMenuOpen ? '✕' : '☰'}
+            </button>
+          </div>
         </div>
 
-        {/* Mobile Dropdown Menu Drawer */}
+        {/* Mobile Dropdown Menu Drawer (Suggested Navbar List) */}
         {mobileMenuOpen && (
-          <div style={{
-            position: 'absolute',
-            top: 'calc(100% + 0.4rem)',
-            left: '0.5rem',
-            right: '0.5rem',
-            background: 'var(--card-bg)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            borderRadius: '16px',
-            border: '1px solid var(--border)',
-            boxShadow: '0 15px 35px rgba(0, 0, 0, 0.35)',
-            padding: '0.6rem 0.65rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.3rem',
-            zIndex: 1001,
-            animation: 'fadeIn 0.2s ease-out'
-          }}>
-            <Link href="/ncert-solutions" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)', fontWeight: 800, textDecoration: 'none', fontSize: '0.82rem' }}>
-              📚 NCERT Solutions (Class 9th CBSE)
+          <div className="st-mobile-drawer" style={{ animation: 'fadeIn 0.18s ease-out' }}>
+            <Link href="/" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>🏠 Home</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="/admissions" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'var(--hp-badge-bg)', color: 'var(--hp-badge-text)', fontWeight: 800, textDecoration: 'none', fontSize: '0.82rem' }}>
-              🎯 Admissions 2026-27 (Apply Now)
+            <Link href="#programs" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>🎓 Courses</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="/careers" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'var(--surface-light)', color: 'var(--text)', fontWeight: 700, textDecoration: 'none', fontSize: '0.82rem' }}>
-              💼 Careers & Faculty Jobs
+            <Link href="/ncert-solutions" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>📚 NCERT Solutions</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="#programs" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'var(--surface-light)', color: 'var(--text)', fontWeight: 700, textDecoration: 'none', fontSize: '0.82rem' }}>
-              📚 Flagship Programs (JEE / NEET / Boards)
+            <Link href="#guru-ji" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>✨ GuruJi AI</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="#about" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'var(--surface-light)', color: 'var(--text)', fontWeight: 700, textDecoration: 'none', fontSize: '0.82rem' }}>
-              💡 Why SUDHIR TUTORIALS
+            <Link href="#edupred-ai" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>🤖 EduPred AI</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="#edupred-ai" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'var(--surface-light)', color: 'var(--text)', fontWeight: 700, textDecoration: 'none', fontSize: '0.82rem' }}>
-              🤖 EduPred AI™ Predictor
+            <Link href="#storefront" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>🛒 ST Store</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="#storefront" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.42rem 0.7rem', borderRadius: '10px', background: 'var(--surface-light)', color: 'var(--text)', fontWeight: 700, textDecoration: 'none', fontSize: '0.82rem' }}>
-              🛒 ST Store (Notes & Tests)
+            <Link href="#about" onClick={() => setMobileMenuOpen(false)} className="st-mobile-link">
+              <span>💡 About Us</span>
+              <span style={{ opacity: 0.55 }}>→</span>
             </Link>
-            <Link href="/login" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', padding: '0.5rem 0.85rem', borderRadius: '10px', background: 'var(--hp-gradient-btn)', color: '#ffffff', fontWeight: 800, textDecoration: 'none', fontSize: '0.84rem', marginTop: '0.15rem' }}>
-              🔑 Student & Staff Login →
+            <Link href="/login" onClick={() => setMobileMenuOpen(false)} className="st-topbar-cta" style={{ width: '100%', padding: '0.68rem 1rem', marginTop: '0.25rem', justifyContent: 'center' }}>
+              Login Portal →
             </Link>
           </div>
         )}
       </header>
 
-      {/* Hero Section with VRSA Layout & Original Brand Content */}
-      <section className="vrsa-hero-container" style={{ paddingTop: '5.5rem' }}>
+      {/* Hero Section with Clean Offset Below Fixed Topbar */}
+      <section className="vrsa-hero-container" style={{ paddingTop: '6.25rem' }}>
         {/* Admission Status Badge */}
         <Link href="/admissions" className="vrsa-top-badge animate-float" style={{ cursor: 'pointer', textDecoration: 'none' }}>
           <span className="red-dot"></span>
@@ -440,7 +534,7 @@ export default function Home() {
         </div>
 
         {/* ST Guru Ji AI Showcase Card (Photo, Voice, Text & Sudhir Sir Voice Audio) */}
-        <div className="guru-ji-showcase-card" style={{
+        <div id="guru-ji" className="guru-ji-showcase-card" style={{
           width: '100%',
           maxWidth: '1380px',
           margin: '0 auto',
@@ -501,85 +595,261 @@ export default function Home() {
                 ST <span style={{ color: 'var(--primary)' }}>GURU</span> <span style={{ color: 'var(--secondary)' }}>JI</span>
               </h3>
             </div>
-            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary)', background: 'var(--hp-badge-bg)', padding: '4px 12px', borderRadius: '20px', border: '1px solid var(--hp-badge-border)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <span>🔊</span> Speaks & Explains in Sudhir Sir's Human Voice!
-            </div>
           </div>
 
           {/* Subtitle / Description */}
           <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', margin: 0, fontWeight: 500, lineHeight: 1.5 }}>
-            Your personal 24/7 AI tutor that solves complex Physics, Chemistry & Math doubts instantly using <strong>Photo Scan</strong>, <strong>Voice Notes</strong>, and <strong>Text Queries</strong> — narrated step-by-step in Sudhir Sir’s authentic voice!
+            Your personal 24/7 AI tutor that solves complex Physics, Chemistry & Math doubts instantly using <strong>Photo Scan</strong>, <strong>Voice Notes</strong>, and <strong>Text Queries</strong>.
           </p>
 
-          {/* 3 Doubt Solving Modes Grid */}
-          <div className="guru-ji-modes-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+          {/* 3 Compact Feature Mode Cards */}
+          <div className="guru-ji-modes-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
             {/* Mode 1: Photo Scan */}
-            <div style={{ padding: '1.1rem', background: 'var(--card-bg-alt)', borderRadius: '16px', border: '1px solid var(--border)', display: 'flex', gap: '0.85rem', alignItems: 'flex-start' }}>
-              <div style={{ fontSize: '1.5rem', background: 'var(--hp-badge-bg)', color: 'var(--primary)', width: '42px', height: '42px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <div 
+              onClick={() => {
+                if (aiLimitReached) {
+                  setShowSubscriptionModal(true);
+                  return;
+                }
+                photoInputRef.current?.click();
+              }}
+              style={{
+                padding: '0.85rem 1rem',
+                background: 'var(--card-bg-alt)',
+                borderRadius: '14px',
+                border: photoPreview ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <div style={{ fontSize: '1.35rem', background: 'var(--hp-badge-bg)', color: 'var(--primary)', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 📸
               </div>
-              <div>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 0.2rem 0' }}>Photo & Image Scan</h4>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                  Snap & upload a photo of any textbook problem or handwritten doubt for instant step-by-step solutions.
-                </p>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
+                  <h4 style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-heading)', margin: 0, whiteSpace: 'nowrap' }}>Photo & Scan</h4>
+                  {photoPreview && (
+                    <span style={{ fontSize: '0.68rem', background: 'var(--primary)', color: '#fff', padding: '1px 6px', borderRadius: '6px', fontWeight: 700 }}>Attached</span>
+                  )}
+                </div>
+                <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  Snap textbook problem
+                </span>
               </div>
             </div>
 
             {/* Mode 2: Voice Notes */}
-            <div style={{ padding: '1.1rem', background: 'var(--card-bg-alt)', borderRadius: '16px', border: '1px solid var(--border)', display: 'flex', gap: '0.85rem', alignItems: 'flex-start' }}>
-              <div style={{ fontSize: '1.5rem', background: 'var(--hp-badge-bg)', color: 'var(--secondary)', width: '42px', height: '42px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                🎙️
+            <div 
+              onClick={() => {
+                if (aiLimitReached) {
+                  setShowSubscriptionModal(true);
+                  return;
+                }
+                startVoiceInput();
+              }}
+              style={{
+                padding: '0.85rem 1rem',
+                background: isListeningVoice ? 'rgba(59, 130, 246, 0.15)' : 'var(--card-bg-alt)',
+                borderRadius: '14px',
+                border: isListeningVoice ? '1.5px solid #3b82f6' : '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <div style={{ fontSize: '1.35rem', background: 'var(--hp-badge-bg)', color: 'var(--secondary)', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                {isListeningVoice ? '🔴' : '🎙️'}
               </div>
-              <div>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 0.2rem 0' }}>Voice Notes & Speech</h4>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                  Speak your doubts out loud in natural language. ST Guru Ji listens and responds back verbally.
-                </p>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
+                  <h4 style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-heading)', margin: 0, whiteSpace: 'nowrap' }}>Voice Doubt</h4>
+                  {isListeningVoice && (
+                    <span style={{ fontSize: '0.68rem', background: '#ef4444', color: '#fff', padding: '1px 6px', borderRadius: '6px', fontWeight: 700 }}>Listening</span>
+                  )}
+                </div>
+                <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  Ask aloud in Hindi / English
+                </span>
               </div>
             </div>
 
             {/* Mode 3: Sudhir Sir Voice Audio */}
-            <div style={{ padding: '1.1rem', background: 'var(--card-bg-alt)', borderRadius: '16px', border: '1px solid var(--border)', display: 'flex', gap: '0.85rem', alignItems: 'flex-start' }}>
-              <div style={{ fontSize: '1.5rem', background: 'var(--hp-badge-bg)', color: 'var(--primary)', width: '42px', height: '42px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                🔊
+            <div 
+              onClick={() => {
+                if (doubtResponse) toggleSpeech();
+              }}
+              style={{
+                padding: '0.85rem 1rem',
+                background: isSpeakingDoubt ? 'rgba(239, 68, 68, 0.12)' : 'var(--card-bg-alt)',
+                borderRadius: '14px',
+                border: isSpeakingDoubt ? '1.5px solid #ef4444' : '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                cursor: doubtResponse ? 'pointer' : 'default',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <div style={{ fontSize: '1.35rem', background: 'var(--hp-badge-bg)', color: 'var(--primary)', width: '38px', height: '38px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                {isSpeakingDoubt ? '🔊' : '📢'}
               </div>
-              <div>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-heading)', margin: '0 0 0.2rem 0' }}>Sudhir Sir Voice Audio</h4>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                  Explains every concept in <strong>Sudhir Sir’s exact human voice</strong> with clear audio playback.
-                </p>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
+                  <h4 style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-heading)', margin: 0, whiteSpace: 'nowrap' }}>Sudhir Sir Voice</h4>
+                  {isSpeakingDoubt && (
+                    <span style={{ fontSize: '0.68rem', background: '#10b981', color: '#fff', padding: '1px 6px', borderRadius: '6px', fontWeight: 700 }}>Speaking</span>
+                  )}
+                </div>
+                <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {doubtResponse ? "Click to play/pause audio" : "Natural voice explainer"}
+                </span>
               </div>
             </div>
           </div>
 
+          {/* Hidden File Input for Doubt Photo Upload */}
+          <input 
+            type="file" 
+            ref={photoInputRef}
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={handlePhotoSelect}
+          />
+
+          {/* Photo Attachment preview chip if selected */}
+          {photoPreview && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', padding: '0.4rem 0.75rem', background: 'var(--surface-light)', border: '1px solid var(--border)', borderRadius: '10px', fontSize: '0.82rem' }}>
+              <span>📸 Photo attached</span>
+              <button 
+                type="button" 
+                onClick={() => setPhotoPreview(null)}
+                style={{ background: 'transparent', border: 'none', color: '#ef4444', fontWeight: 800, cursor: 'pointer', padding: 0 }}
+              >
+                ✕ Remove
+              </button>
+            </div>
+          )}
+
           {/* Interactive AI Query Bar */}
-          <form onSubmit={handleSolveDoubt} className="guru-ji-form" style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem', flexWrap: 'wrap' }}>
+          <form onSubmit={handleSolveDoubt} className="guru-ji-form" style={{ display: 'flex', gap: '0.6rem', marginTop: '0.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <input 
               type="text" 
               value={doubtText}
               onChange={e => setDoubtText(e.target.value)}
-              placeholder="Ask ST Guru Ji a doubt (e.g. Solve lim x->0 sin(5x)/x)..." 
+              placeholder="Ask ST Guru Ji any doubt (e.g. Physics, Chemistry, Math, Formulas)..." 
               className="auth-input"
               style={{ flex: 1, minWidth: '0', padding: '0.75rem 1.1rem', fontSize: '0.9rem', borderRadius: '12px', background: 'var(--surface-light)', border: '1px solid var(--border)' }}
             />
+
+            {/* Photo Attach Button */}
+            <button
+              type="button"
+              onClick={() => {
+                if (aiLimitReached) {
+                  setShowSubscriptionModal(true);
+                  return;
+                }
+                photoInputRef.current?.click();
+              }}
+              title="Attach Photo of your question"
+              style={{ padding: '0.75rem 1rem', borderRadius: '12px', border: '1px solid var(--border)', background: photoPreview ? 'var(--primary)' : 'var(--surface-light)', color: photoPreview ? '#fff' : 'var(--text)', cursor: 'pointer', fontWeight: 700, fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              📸 {photoPreview ? 'Attached' : 'Photo'}
+            </button>
+
+            {/* Voice Input Button */}
+            <button
+              type="button"
+              onClick={() => {
+                if (aiLimitReached) {
+                  setShowSubscriptionModal(true);
+                  return;
+                }
+                startVoiceInput();
+              }}
+              title="Speak your doubt in Hindi or English"
+              style={{ padding: '0.75rem 1rem', borderRadius: '12px', border: isListeningVoice ? '1.5px solid #ef4444' : '1px solid var(--border)', background: isListeningVoice ? 'rgba(239, 68, 68, 0.15)' : 'var(--surface-light)', color: isListeningVoice ? '#ef4444' : 'var(--text)', cursor: 'pointer', fontWeight: 700, fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              🎙️ {isListeningVoice ? 'Listening...' : 'Voice'}
+            </button>
+
+            {/* Submit Button */}
             <button 
               type="submit" 
-              disabled={typingDoubt || !doubtText.trim()} 
+              disabled={typingDoubt || (!doubtText.trim() && !photoPreview)} 
               className="btn-primary" 
-              style={{ padding: '0.75rem 1.5rem', borderRadius: '12px', fontWeight: 800, fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', border: 'none', background: 'var(--hp-gradient-btn)', color: '#fff' }}
+              style={{ padding: '0.75rem 1.5rem', borderRadius: '12px', fontWeight: 800, fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', border: 'none', background: 'var(--hp-gradient-btn)', color: '#fff', opacity: (typingDoubt || (!doubtText.trim() && !photoPreview)) ? 0.6 : 1 }}
             >
-              {typingDoubt ? 'Solving...' : '✨ Ask ST Guru Ji'}
+              {typingDoubt ? '✨ Solving...' : '✨ Ask ST Guru Ji'}
             </button>
           </form>
 
+          {/* Error Message if any */}
+          {doubtError && (
+            <div style={{ padding: '0.75rem 1rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '12px', color: '#ef4444', fontSize: '0.85rem' }}>
+              ⚠️ {doubtError}
+            </div>
+          )}
+
           {/* AI Response Display Box */}
-          {doubtResponse && (
-            <div style={{ padding: '0.85rem 1.1rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px solid var(--border)', marginTop: '0.5rem' }}>
-              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.88rem', color: 'var(--text)', margin: 0 }}>
+          {(doubtResponse || typingDoubt) && (
+            <div style={{ padding: '1.15rem 1.35rem', background: 'var(--surface-light)', borderRadius: '16px', border: '1px solid var(--border)', marginTop: '0.5rem', position: 'relative', animation: 'fadeIn 0.2s ease-out' }}>
+              {/* Response Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '0.76rem', fontWeight: 800, background: 'var(--primary)', color: '#fff', padding: '2px 8px', borderRadius: '6px' }}>
+                    {doubtSubject || "ST Guru Ji"}
+                  </span>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-heading)' }}>
+                    Sudhir Sir’s Academic Solution:
+                  </span>
+                </div>
+
+                {doubtResponse && !typingDoubt && (
+                  <button
+                    type="button"
+                    onClick={toggleSpeech}
+                    style={{
+                      background: isSpeakingDoubt ? '#ef4444' : 'var(--card-bg)',
+                      border: '1px solid var(--border)',
+                      color: isSpeakingDoubt ? '#fff' : 'var(--text)',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    {isSpeakingDoubt ? '⏹ Stop Voice' : '🔊 Listen in Sudhir Sir’s Voice'}
+                  </button>
+                )}
+              </div>
+
+              {/* Solution Text */}
+              <div style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.9rem', color: 'var(--text)', lineHeight: 1.6 }}>
                 {doubtResponse}
                 {typingDoubt && <span className="typing-cursor">|</span>}
-              </pre>
+              </div>
+
+              {/* Follow-up / Limit Reached Prompt inside the solution */}
+              {aiLimitReached && !typingDoubt && (
+                <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px dashed var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    🎯 <strong>3 of 3 Free Doubts Used.</strong> Want to ask more doubts?
+                  </span>
+                  <Link href="/admissions" style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--primary)', textDecoration: 'none' }}>
+                    Get Subscription to Ask More Doubts →
+                  </Link>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -786,30 +1056,30 @@ export default function Home() {
                 Comprehensive, exercise-wise and question-wise explanations for CBSE Class 6th to 12th. Complete with step-by-step logic, key formulas, and instant audio explanations!
               </p>
 
-              <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.35rem', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text)' }}>
-                <span>✨ Step-by-Step Logic</span>
-                <span>📐 KaTeX Math Rendering</span>
-                <span>🔊 Voice Audio Explainer</span>
-              </div>
             </div>
 
             {/* Right Column: CTA Button */}
-            <div style={{ flexShrink: 0 }}>
-              <Link href="/ncert-solutions" style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.65rem',
-                padding: '1rem 2.2rem',
-                borderRadius: '18px',
-                background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-                color: '#ffffff',
-                fontWeight: 800,
-                fontSize: '1rem',
-                textDecoration: 'none',
-                boxShadow: '0 8px 25px rgba(239, 68, 68, 0.35)',
-                transition: 'all 0.3s ease',
-                whiteSpace: 'nowrap'
-              }}>
+            <div className="ncert-cta-wrapper" style={{ flexShrink: 0 }}>
+              <Link 
+                href="/ncert-solutions" 
+                className="ncert-cta-btn"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.65rem',
+                  padding: '0.9rem 1.8rem',
+                  borderRadius: '16px',
+                  background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.96rem',
+                  textDecoration: 'none',
+                  boxShadow: '0 8px 25px rgba(239, 68, 68, 0.35)',
+                  transition: 'all 0.3s ease',
+                  boxSizing: 'border-box'
+                }}
+              >
                 Check NCERT Solutions ➔
               </Link>
             </div>
@@ -2340,7 +2610,7 @@ export default function Home() {
 
         @media (max-width: 768px) {
           .vrsa-hero-container {
-            padding-top: 6.75rem !important;
+            padding-top: 5.5rem !important;
           }
           .vrsa-top-badge {
             margin-top: 0.5rem !important;
@@ -2519,6 +2789,164 @@ export default function Home() {
                 </button>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ST Guru Ji Subscription Modal (Triggered after 3 free doubts) */}
+      {showSubscriptionModal && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(0, 0, 0, 0.75)',
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)',
+          zIndex: 9999,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '1.25rem',
+          animation: 'fadeIn 0.2s ease-out'
+        }}>
+          <div style={{
+            background: 'var(--card-bg)',
+            border: '1.5px solid var(--border)',
+            borderRadius: '24px',
+            maxWidth: '540px',
+            width: '100%',
+            padding: '2rem 1.75rem',
+            position: 'relative',
+            boxShadow: '0 25px 60px rgba(0, 0, 0, 0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.25rem',
+            animation: 'scaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
+          }}>
+            {/* Close Button */}
+            <button
+              type="button"
+              onClick={() => setShowSubscriptionModal(false)}
+              aria-label="Close modal"
+              style={{
+                position: 'absolute',
+                top: '1.1rem',
+                right: '1.1rem',
+                background: 'var(--surface-light)',
+                border: '1px solid var(--border)',
+                borderRadius: '50%',
+                width: '36px',
+                height: '36px',
+                fontSize: '1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: 'var(--text-muted)',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              ✕
+            </button>
+
+            {/* Badge & Title */}
+            <div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', color: '#ef4444', fontSize: '0.78rem', fontWeight: 800, padding: '4px 12px', borderRadius: '20px', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
+                🔒 3 Free Doubts Limit Reached
+              </div>
+              <h3 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-heading)', margin: '0 0 0.4rem 0', lineHeight: 1.3 }}>
+                Get Subscription to Ask More Doubts & Access Premium ST Guru Ji!
+              </h3>
+              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+                Aapke 3 free trial doubts poore ho chuke hain. Unlimited 24/7 AI doubts solve karne aur premium learning access ke liye Sudhir Tutorials ka subscription join karein:
+              </p>
+            </div>
+
+            {/* Feature List */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.65rem' }}>
+              <div style={{ padding: '0.75rem 0.9rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.84rem', color: 'var(--text)' }}>
+                ✨ <strong>Unlimited 24/7 Doubts</strong> — Instant answers anytime
+              </div>
+              <div style={{ padding: '0.75rem 0.9rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.84rem', color: 'var(--text)' }}>
+                📸 <strong>Photo & Notes Scanner</strong> — Upload textbook questions
+              </div>
+              <div style={{ padding: '0.75rem 0.9rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.84rem', color: 'var(--text)' }}>
+                🔊 <strong>Sudhir Sir Voice Audio</strong> — Human voice audio solutions
+              </div>
+              <div style={{ padding: '0.75rem 0.9rem', background: 'var(--surface-light)', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.84rem', color: 'var(--text)' }}>
+                🎯 <strong>JEE / NEET Test Series</strong> — Chapter-wise mock tests
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginTop: '0.35rem' }}>
+              <Link
+                href="/admissions"
+                onClick={() => setShowSubscriptionModal(false)}
+                className="btn-primary"
+                style={{
+                  padding: '0.9rem 1.4rem',
+                  fontSize: '0.96rem',
+                  fontWeight: 800,
+                  borderRadius: '14px',
+                  textDecoration: 'none',
+                  background: 'var(--hp-gradient-btn)',
+                  color: '#fff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.5rem',
+                  boxShadow: '0 4px 15px rgba(239, 68, 68, 0.3)'
+                }}
+              >
+                🚀 Get Subscription / Enroll Now →
+              </Link>
+              <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <Link
+                  href="#storefront"
+                  onClick={() => setShowSubscriptionModal(false)}
+                  style={{
+                    flex: 1,
+                    padding: '0.75rem 1rem',
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    borderRadius: '12px',
+                    textDecoration: 'none',
+                    border: '1.5px solid var(--border)',
+                    background: 'var(--surface-light)',
+                    color: 'var(--text)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem',
+                    textAlign: 'center'
+                  }}
+                >
+                  🛒 View Store Packages
+                </Link>
+                <Link
+                  href="/login"
+                  onClick={() => setShowSubscriptionModal(false)}
+                  style={{
+                    flex: 1,
+                    padding: '0.75rem 1rem',
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    borderRadius: '12px',
+                    textDecoration: 'none',
+                    background: 'rgba(37, 99, 235, 0.1)',
+                    border: '1px solid rgba(37, 99, 235, 0.25)',
+                    color: 'var(--primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem',
+                    textAlign: 'center'
+                  }}
+                >
+                  Student Login →
+                </Link>
+              </div>
+            </div>
           </div>
         </div>
       )}

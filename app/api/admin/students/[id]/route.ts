@@ -58,8 +58,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return testTime >= joinDateStart;
     });
 
+    const { passwordHash, recoveryPinHash, ...safeUser } = user;
     const studentData = {
-      ...user,
+      ...safeUser,
       studentAttendance: user.attendance,
       studentTestResults: filteredTestResults
     };
@@ -164,14 +165,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'Student not found' }, { status: 404 });
     }
  
-    // Update name, isActive, and createdAt on the User model if provided
-    if (name !== undefined || isActive !== undefined || createdAt !== undefined) {
+    // Update name, isActive, createdAt, and photoUrl on the User model if provided
+    if (name !== undefined || isActive !== undefined || createdAt !== undefined || photoUrl !== undefined) {
       await withDbRetry(() => prisma.user.update({
         where: { id: user.id },
         data: { 
           ...(name !== undefined && { name }),
           ...(isActive !== undefined && { isActive: Boolean(isActive) }),
           ...(createdAt && { createdAt: new Date(createdAt) }),
+          ...(photoUrl !== undefined && { photoUrl }),
         },
       }));
     }

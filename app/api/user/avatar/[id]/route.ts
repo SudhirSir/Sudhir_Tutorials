@@ -13,9 +13,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const cached = await appCache.getOrSet(`user-avatar:${userId}`, async () => {
       const user = await withDbRetry(() => prisma.user.findUnique({
         where: { id: userId },
-        select: { photoUrl: true }
+        select: {
+          photoUrl: true,
+          studentProfile: { select: { photoUrl: true } },
+          teacherProfile: { select: { photoUrl: true } }
+        }
       }));
-      return user?.photoUrl || null;
+      return user?.photoUrl || user?.studentProfile?.photoUrl || user?.teacherProfile?.photoUrl || null;
     }, 3600);
 
     if (!cached) {

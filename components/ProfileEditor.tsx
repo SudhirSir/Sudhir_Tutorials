@@ -304,17 +304,21 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
               )}
             </div>
             {/* Camera overlay */}
-            <label htmlFor="photo-upload" style={{
-              position: 'absolute', bottom: '4px', right: '4px',
-              width: '34px', height: '34px', borderRadius: '50%',
-              background: 'var(--primary)', display: 'flex', alignItems: 'center',
-              justifyContent: 'center', cursor: 'pointer', border: '2px solid var(--background)',
-              fontSize: '1rem', boxShadow: '0 2px 8px rgba(0,0,0,0.4)'
-            }}>
-              📷
-            </label>
-            <input id="photo-upload" type="file" accept="image/*" onChange={handleFileUpload}
-              style={{ display: 'none' }} />
+            {role !== 'STUDENT' && (
+              <>
+                <label htmlFor="photo-upload" style={{
+                  position: 'absolute', bottom: '4px', right: '4px',
+                  width: '34px', height: '34px', borderRadius: '50%',
+                  background: 'var(--primary)', display: 'flex', alignItems: 'center',
+                  justifyContent: 'center', cursor: 'pointer', border: '2px solid var(--background)',
+                  fontSize: '1rem', boxShadow: '0 2px 8px rgba(0,0,0,0.4)'
+                }}>
+                  📷
+                </label>
+                <input id="photo-upload" type="file" accept="image/*" onChange={handleFileUpload}
+                  style={{ display: 'none' }} />
+              </>
+            )}
           </div>
 
           <div style={{ fontWeight: 800, fontSize: '1.2rem' }}>{profile.name}</div>
@@ -401,6 +405,8 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
           </div>
         )}
 
+
+
         <form onSubmit={handleSave} className="form-grid">
 
           {/* Common Fields */}
@@ -415,7 +421,7 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
           </div>
           <div>
             <label style={labelStyle}>Date of Birth</label>
-            <input type="date" style={inputStyle} value={form.dob} onChange={e => setForm((f: any) => ({ ...f, dob: e.target.value }))} />
+            <input type="date" style={inputStyle} value={form.dob} onChange={e => setForm((f: any) => ({ ...f, dob: e.target.value }))} disabled={role === 'STUDENT'} title={role === 'STUDENT' ? "Only Admin can edit Date of Birth" : ""} />
           </div>
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
@@ -515,11 +521,11 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
             <input style={inputStyle} value={form.phone} maxLength={10} onChange={e => {
               const val = e.target.value.replace(/\D/g, '');
               setForm((f: any) => ({ ...f, phone: val }));
-            }} />
+            }} disabled={role === 'STUDENT'} title={role === 'STUDENT' ? "Only Admin can edit Phone Number" : ""} />
           </div>
           <div className="grid-span-2">
             <label style={labelStyle}>Residential Address</label>
-            <textarea style={{ ...inputStyle, minHeight: '80px', resize: 'vertical' }} value={form.address} maxLength={150} onChange={e => setForm((f: any) => ({ ...f, address: e.target.value }))} />
+            <textarea style={{ ...inputStyle, minHeight: '80px', resize: 'vertical' }} value={form.address} maxLength={150} onChange={e => setForm((f: any) => ({ ...f, address: e.target.value }))} disabled={role === 'STUDENT'} title={role === 'STUDENT' ? "Only Admin can edit Address" : ""} />
           </div>
 
           {/* Student-specific */}
@@ -532,18 +538,18 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
                   if (val === '' || /^[a-zA-Z\s]*$/.test(val)) {
                     setForm((f: any) => ({ ...f, fatherName: val }));
                   }
-                }} />
+                }} disabled={role === 'STUDENT'} title="Only Admin can edit Father's Name" />
               </div>
               <div>
                 <label style={labelStyle}>Parent Contact</label>
                 <input style={inputStyle} value={form.parentContact} maxLength={10} onChange={e => {
                   const val = e.target.value.replace(/\D/g, '');
                   setForm((f: any) => ({ ...f, parentContact: val }));
-                }} />
+                }} disabled={role === 'STUDENT'} title="Only Admin can edit Parent Contact" />
               </div>
               <div>
                 <label style={labelStyle}>School / Institution</label>
-                <input style={inputStyle} value={form.school} onChange={e => setForm((f: any) => ({ ...f, school: e.target.value }))} />
+                <input style={inputStyle} value={form.school} onChange={e => setForm((f: any) => ({ ...f, school: e.target.value }))} disabled={role === 'STUDENT'} title="Only Admin can edit School" />
               </div>
               <div>
                 <label style={labelStyle}>Roll Number</label>
@@ -552,6 +558,8 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
                   value={form.rollNumber || ''} 
                   onChange={e => setForm((f: any) => ({ ...f, rollNumber: e.target.value }))} 
                   placeholder="e.g. 101 or ROLL-2026" 
+                  disabled={role === 'STUDENT'}
+                  title="Only Admin can edit Roll Number"
                 />
               </div>
               <div>
@@ -561,6 +569,8 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
                   value={form.registrationNo || ''} 
                   onChange={e => setForm((f: any) => ({ ...f, registrationNo: e.target.value }))} 
                   placeholder="e.g. REG-2026-001" 
+                  disabled={role === 'STUDENT'}
+                  title="Only Admin can edit Registration Number"
                 />
               </div>
               <div>
@@ -569,7 +579,7 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
               </div>
               <div>
                 <label style={labelStyle}>Gender</label>
-                <select style={inputStyle} value={form.gender} onChange={e => setForm((f: any) => ({ ...f, gender: e.target.value }))}>
+                <select style={inputStyle} value={form.gender} onChange={e => setForm((f: any) => ({ ...f, gender: e.target.value }))} disabled={role === 'STUDENT'} title={role === 'STUDENT' ? "Only Admin can edit Gender" : ""}>
                   <option value="">Select Gender</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
@@ -578,7 +588,7 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
               </div>
               <div>
                 <label style={labelStyle}>Religion</label>
-                <input style={inputStyle} value={form.religion} onChange={e => setForm((f: any) => ({ ...f, religion: e.target.value }))} placeholder="e.g. Hinduism, Islam, Christianity, etc." />
+                <input style={inputStyle} value={form.religion} onChange={e => setForm((f: any) => ({ ...f, religion: e.target.value }))} placeholder="e.g. Hinduism, Islam, Christianity, etc." disabled={role === 'STUDENT'} title={role === 'STUDENT' ? "Only Admin can edit Religion" : ""} />
               </div>
             </>
           )}
@@ -632,27 +642,28 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
                   <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text)' }}>{profile.profile?.aadhaarNumber || 'Not Provided'}</div>
                 </div>
                 <div style={{ padding: '1rem', borderRadius: '12px', background: 'var(--card-bg-alt)', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, marginBottom: '0.25rem' }}>Academic Grade</div>
-                  <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text)' }}>{profile.profile?.grade || 'Not Assigned'}</div>
-                </div>
-                <div style={{ padding: '1rem', borderRadius: '12px', background: 'var(--card-bg-alt)', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, marginBottom: '0.25rem' }}>Academic Batch</div>
                   <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text)' }}>{profile.profile?.batch || 'Not Assigned'}</div>
                 </div>
                 <div style={{ padding: '1rem', borderRadius: '12px', background: 'var(--card-bg-alt)', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, marginBottom: '0.25rem' }}>Attendance Rate</div>
-                  <div style={{ fontSize: '1.05rem', fontWeight: 700, color: profile.profile?.attendancePercent >= 75 ? '#10b981' : '#f59e0b' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: (profile.profile?.attendancePercent ?? 100) >= 75 ? '#10b981' : '#f59e0b' }}>
                     {profile.profile?.attendancePercent !== null && profile.profile?.attendancePercent !== undefined
-                      ? `${profile.profile.attendancePercent.toFixed(1)}%`
-                      : 'No Records'}
+                      ? `${profile.profile.attendancePercent}%`
+                      : '100%'}
                   </div>
+                  {profile.profile?.attendanceTotal !== undefined && profile.profile?.attendanceTotal > 0 && (
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                      {profile.profile.attendancePresent || 0} / {profile.profile.attendanceTotal} Days Present
+                    </div>
+                  )}
                 </div>
                 <div style={{ padding: '1rem', borderRadius: '12px', background: 'var(--card-bg-alt)', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, marginBottom: '0.25rem' }}>Academic Performance</div>
-                  <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text)' }}>
-                    {profile.profile?.marksObtained !== null && profile.profile?.marksTotal
-                      ? `${profile.profile.marksObtained} / ${profile.profile.marksTotal} (${((profile.profile.marksObtained / profile.profile.marksTotal) * 100).toFixed(1)}%)`
-                      : 'No Test Results'}
+                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text)' }}>
+                    {profile.profile?.academicPerformance || (profile.profile?.marksTotal
+                      ? `${Math.round((profile.profile.marksObtained / profile.profile.marksTotal) * 100)}% (${profile.profile.marksObtained}/${profile.profile.marksTotal} Marks)`
+                      : 'Good (No Published Tests Yet)')}
                   </div>
                 </div>
               </div>
@@ -690,7 +701,7 @@ export function ProfileEditor({ role }: ProfileEditorProps) {
 
           <div className="grid-span-2" style={{ marginTop: '1.5rem' }}>
             <button type="submit" disabled={saving} style={{ width: '100%', padding: '0.75rem 1.5rem', borderRadius: '14px', background: 'var(--primary)', border: 'none', color: '#fff', fontWeight: 800, fontSize: '1rem', cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1, boxShadow: '0 4px 20px -5px rgba(239,68,68,0.5)' }}>
-              {saving ? 'Saving Changes...' : '💾 Save My Profile'}
+              {saving ? 'Saving Changes...' : role === 'STUDENT' ? '💾 Save Email Address' : '💾 Save My Profile'}
             </button>
           </div>
         </form>

@@ -141,6 +141,8 @@ model StudentProfile {
 
   @@index([className])
   @@index([batch])
+  @@index([board])
+  @@index([className, board])
 }
 
 model TeacherProfile {
@@ -315,6 +317,7 @@ model TestResult {
 
   @@unique([testId, studentId])
   @@index([studentId])
+  @@index([testId])
 }
 
 model Attendance {
@@ -602,4 +605,6 @@ model ChapterMockSubmission {
   @@index([studentId])
   @@index([mockTestId])
   @@index([studentId, mockTestId])
+  @@index([mockTestId, createdAt])
+  @@index([studentId, createdAt])
 }

@@ -110,6 +110,8 @@ export async function GET(req: Request) {
     }
 
     let questionsToSend = mockTest.questions;
+    let safeMockTest: any = mockTest;
+
     if (session.user.role === 'STUDENT') {
       questionsToSend = mockTest.questions.map(q => {
         let opts = JSON.parse(q.options || '[]');
@@ -125,9 +127,14 @@ export async function GET(req: Request) {
           boardTag: q.boardTag
         } as any;
       });
+
+      safeMockTest = {
+        ...mockTest,
+        questions: questionsToSend
+      };
     }
 
-    return NextResponse.json({ mockTest, questions: questionsToSend, success: true });
+    return NextResponse.json({ mockTest: safeMockTest, questions: questionsToSend, success: true });
   } catch (error) {
     console.error('Error fetching mock questions:', error);
     return NextResponse.json({ error: 'Failed to fetch mock questions' }, { status: 500 });

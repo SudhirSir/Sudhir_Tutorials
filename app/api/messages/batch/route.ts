@@ -55,63 +55,53 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No students enrolled in this batch' }, { status: 400 });
     }
 
-    // Create message records in parallel and trigger notifications
-    const messages = await Promise.all(studentIds.map(async (studentId) => {
-      return withDbRetry(() => prisma.message.create({
-        data: {
-          senderId: session.user.id,
-          receiverId: studentId,
-          content
-        },
-        include: {
-          sender: {
-            select: {
-              id: true,
-              name: true,
-              username: true,
-              role: true,
-              photoUrl: true
-            }
-          },
-          receiver: {
-            select: {
-              id: true,
-              name: true,
-              username: true,
-              role: true,
-              photoUrl: true
-            }
-          }
-        }
-      }));
+    // 1. Fetch sender and receiver user details in 2 fast queries instead of 50+ individual joins
+    const [sender, receivers] = await Promise.all([
+      withDbRetry(() => prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { id: true, name: true, username: true, role: true, photoUrl: true }
+      })),
+      withDbRetry(() => prisma.user.findMany({
+        where: { id: { in: studentIds } },
+        select: { id: true, name: true, username: true, role: true, photoUrl: true }
+      }))
+    ]);
+
+    const receiverMap = new Map(receivers.map(r => [r.id, r]));
+
+    // 2. Bulk insert all message records in a single database roundtrip
+    await withDbRetry(() => prisma.message.createMany({
+      data: studentIds.map(studentId => ({
+        senderId: session.user.id,
+        receiverId: studentId,
+        content
+      }))
     }));
 
-    // Emit socket/SSE update events for each created message
-    messages.forEach((msg) => {
-      const senderPhoto = msg.sender.photoUrl || null;
-      const receiverPhoto = msg.receiver?.photoUrl || null;
-
+    // 3. Emit SSE / realtime events to active listeners with O(1) map lookups
+    const now = new Date();
+    studentIds.forEach((studentId) => {
+      const receiver = receiverMap.get(studentId) || null;
       const formattedMessage = {
-        ...msg,
-        sender: {
-          ...msg.sender,
-          photoUrl: senderPhoto
-        },
-        receiver: msg.receiver ? {
-          ...msg.receiver,
-          photoUrl: receiverPhoto
-        } : null
+        id: `batch-${now.getTime()}-${studentId}`,
+        senderId: session.user.id,
+        receiverId: studentId,
+        content,
+        createdAt: now,
+        isRead: false,
+        sender,
+        receiver
       };
 
       messageEmitter.emit('message', {
         type: 'create',
         message: formattedMessage,
-        senderId: msg.senderId,
-        receiverId: msg.receiverId
+        senderId: session.user.id,
+        receiverId: studentId
       });
     });
 
-    return NextResponse.json({ success: true, count: messages.length });
+    return NextResponse.json({ success: true, count: studentIds.length });
   } catch (error) {
     console.error('Error sending batch message:', error);
     return NextResponse.json({ error: 'Server error' }, { status: 500 });

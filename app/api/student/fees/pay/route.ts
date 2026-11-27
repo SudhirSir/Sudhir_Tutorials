@@ -188,18 +188,24 @@ export async function POST(req: Request) {
         : `Your payment of ₹${parsedCustom.toFixed(0)} for ${fee.title} (${fee.billingMonth}) was successfully submitted online and is awaiting administrative verification.`;
     }
 
-    // Send notifications
+    // Send notifications to admins in a single bulk operation
     try {
-      const admins = await withDbRetry(() => prisma.user.findMany({ where: { role: 'ADMIN' } }));
-      for (const admin of admins) {
-        await withDbRetry(() => prisma.notification.create({
-          data: {
-            userId: admin.id,
-            title: feeId === 'OUTSTANDING' ? '💳 Outstanding Fees Paid (FIFO)' : '💳 Fee Payment Received (Online)',
-            message: notifyMsg,
-            type: 'FEE',
-            isRead: false
-          }
+      const admins = await withDbRetry(() => prisma.user.findMany({ 
+        where: { role: 'ADMIN' },
+        select: { id: true }
+      }));
+
+      if (admins.length > 0) {
+        const adminNotifs = admins.map(admin => ({
+          userId: admin.id,
+          title: feeId === 'OUTSTANDING' ? '💳 Outstanding Fees Paid (FIFO)' : '💳 Fee Payment Received (Online)',
+          message: notifyMsg,
+          type: 'FEE',
+          isRead: false
+        }));
+
+        await withDbRetry(() => prisma.notification.createMany({
+          data: adminNotifs
         }));
       }
     } catch (err) {

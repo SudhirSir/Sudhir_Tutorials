@@ -86,6 +86,17 @@ export async function POST(req: Request) {
     const date = dateStr ? new Date(dateStr) : new Date();
     date.setHours(0, 0, 0, 0);
 
+    // Check if attendance for this batch on this date was already marked
+    const existingCount = await withDbRetry(() => prisma.attendance.count({
+      where: {
+        batchId,
+        date: {
+          gte: date,
+          lt: new Date(date.getTime() + 24 * 60 * 60 * 1000)
+        }
+      }
+    }));
+
     // Use a transaction to upsert all records
     const operations = records.map(record => 
       prisma.attendance.upsert({
@@ -108,7 +119,11 @@ export async function POST(req: Request) {
 
     await withDbRetry(() => prisma.$transaction(operations));
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      alreadyMarked: existingCount > 0,
+      message: existingCount > 0 ? 'Attendance for this date was already marked and has been updated.' : 'Attendance marked successfully!'
+    });
   } catch (error) {
     console.error('Error saving attendance:', error);
     return NextResponse.json({ error: 'Failed to save attendance' }, { status: 500 });
